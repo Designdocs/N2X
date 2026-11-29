@@ -6,8 +6,8 @@
       "module": "github.com/xtls/xray-core",
       "replacement": "github.com/Designdocs/Xray-core",
       "strategy": "replacement",
-      "ref": "v0.0.0-20261129012041-ab5fe49b6066",
-      "source_commit": "ab5fe49b6066b68ecac56f0b28b7517c6ac06df7",
+      "ref": "v0.0.0-20261129013744-1e7aee713723",
+      "source_commit": "1e7aee71372357ff407bec445743871aff0e140a",
       "upstream": "https://github.com/Designdocs/Xray-core",
       "official_upstream": "https://github.com/XTLS/Xray-core",
       "stable_tag": "v26.11.9",
@@ -92,10 +92,10 @@
       "upstream": "https://github.com/XTLS/Xray-core",
       "stable_tag": "v26.11.9",
       "stable_commit": "676eaf66f8f05d4d558ee7a74b4736623d3feeb9",
-      "fork_commit": "ab5fe49b6066b68ecac56f0b28b7517c6ac06df7",
+      "fork_commit": "1e7aee71372357ff407bec445743871aff0e140a",
       "local_path": "../../Xray-core",
-      "action": "Reuse owned reply buffers for the ArtX native UDP context ID.",
-      "previous_fork_commit": "1ef0c3bcbb09465997433a80a16bfde7976ee944"
+      "action": "Release nonmatching short TCP requests without delaying fragmented protocol headers.",
+      "previous_fork_commit": "ab5fe49b6066b68ecac56f0b28b7517c6ac06df7"
     },
     "sing_box": {
       "upstream": "https://github.com/SagerNet/sing-box",
