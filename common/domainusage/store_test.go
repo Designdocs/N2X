@@ -46,7 +46,7 @@ func TestRollingRetentionAndHistoricalRate(t *testing.T) {
 	}
 	defer s.Close(at)
 	rows, until, err := s.Query(1, at)
-	if err != nil || until != at.Unix() || len(rows) != 1 || rows[0] != (Row{"cdn.example", 114, 202, 2}) {
+	if err != nil || until != at.Unix() || len(rows) != 1 || rows[0] != (Row{Host: "cdn.example", Raw: 114, Weighted: 202, Connections: 2}) {
 		t.Fatalf("rows=%+v until=%d err=%v", rows, until, err)
 	}
 	rows, _, _ = s.Query(2, at)

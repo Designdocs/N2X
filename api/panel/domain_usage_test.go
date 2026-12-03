@@ -240,3 +240,73 @@ func TestDomainDayReportWire(t *testing.T) {
 		}
 	}
 }
+
+func TestDomainActiveDayReportIncludesOnlyOpenFlowsForRequestedUser(t *testing.T) {
+	now := time.Now().UTC()
+	s, err := domainusage.Open(filepath.Join(t.TempDir(), "usage.db"), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Pause()
+	old, closeOld := s.Track(42, "still-open.test")
+	defer closeOld()
+	old.Bytes.Add(30)
+	if err = s.Flush(now.AddDate(0, 0, -1)); err != nil {
+		t.Fatal(err)
+	}
+	finished, closeFinished := s.Track(42, "finished.test")
+	finished.Bytes.Add(12)
+	closeFinished()
+	_, closeOther := s.Track(7, "other-user.test")
+	defer closeOther()
+
+	var got struct {
+		Active bool
+		Rows   []domainusage.Row
+	}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/server/UniProxy/config":
+			if r.Header.Get("X-N2X-Domain-Active") != "1" {
+				t.Error("missing active flow capability")
+			}
+			w.Header().Set("X-N2X-Domain-Query", "c745d13e-b044-4418-a3b7-de0d918f769f,42,"+now.Format(time.DateOnly)+",day-active")
+			w.WriteHeader(http.StatusNotModified)
+		case "/api/v1/server/UniProxy/domainUsage":
+			if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+				t.Error(err)
+			}
+			w.Write([]byte("{}"))
+		default:
+			t.Error(r.URL.Path)
+			w.WriteHeader(404)
+		}
+	}))
+	defer ts.Close()
+	c, err := New(&conf.ApiConfig{APIHost: ts.URL, NodeID: 1, NodeType: "vmess", Key: "local-test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Domains.Store.Store(s)
+	if _, err = c.GetNodeInfo(); err != nil {
+		t.Fatal(err)
+	}
+	if err = c.AnswerDomainQuery(); err != nil {
+		t.Fatal(err)
+	}
+	finishedRow := domainusage.Row{Host: "finished.test", Raw: 12, Weighted: 24, Connections: 1}
+	openRow := domainusage.Row{Host: "still-open.test", ActiveConnections: 1}
+	if !got.Active || len(got.Rows) != 2 || got.Rows[0] != finishedRow || got.Rows[1] != openRow {
+		t.Fatalf("unexpected active day report: %+v", got)
+	}
+	closeOld()
+	if _, err = c.GetNodeInfo(); err != nil {
+		t.Fatal(err)
+	}
+	if err = c.AnswerDomainQuery(); err != nil {
+		t.Fatal(err)
+	}
+	if !got.Active || len(got.Rows) != 1 || got.Rows[0] != finishedRow {
+		t.Fatalf("closed flow still present: %+v", got)
+	}
+}

@@ -17,6 +17,7 @@ type DomainQuery struct {
 	Day       time.Time
 	Live      bool
 	SingleDay bool
+	Active    bool
 }
 type DomainControl struct {
 	Paused atomic.Bool
@@ -57,14 +58,15 @@ func (d *DomainControl) offer(header string) {
 	}
 	fields := strings.Split(header, ",")
 	live := len(fields) == 4 && fields[3] == "live"
-	single := len(fields) == 4 && fields[3] == "day"
+	active := len(fields) == 4 && fields[3] == "day-active"
+	single := len(fields) == 4 && (fields[3] == "day" || active)
 	if (!single && !live && len(fields) != 3) || len(fields[0]) != 36 {
 		return
 	}
 	uid, err := strconv.Atoi(fields[1])
 	day, e := time.Parse(time.DateOnly, fields[2])
 	if err == nil && e == nil && uid > 0 && (!single || domainusage.ValidDay(day, time.Now())) {
-		d.query.Store(&DomainQuery{ID: fields[0], UID: uid, Day: day, Live: live, SingleDay: single})
+		d.query.Store(&DomainQuery{ID: fields[0], UID: uid, Day: day, Live: live, SingleDay: single, Active: active})
 	}
 }
 func (c *Client) AnswerDomainQuery() error {
@@ -77,10 +79,14 @@ func (c *Client) AnswerDomainQuery() error {
 		return nil
 	}
 	readPage := func(after *string) (domainusage.Page, error) { return store.QueryPage(q.UID, q.Day, after) }
-	if q.SingleDay {
-		readPage = store.DayPages(q.UID, q.Day, time.Now())
+	now := time.Now()
+	active := q.Active && q.Day.Equal(now.UTC().Truncate(24*time.Hour))
+	if active {
+		readPage = store.ActiveDayPages(q.UID, now)
+	} else if q.SingleDay {
+		readPage = store.DayPages(q.UID, q.Day, now)
 	} else if q.Live {
-		readPage = store.LivePages(q.UID, time.Now())
+		readPage = store.LivePages(q.UID, now)
 	}
 	var after *string
 	var version string
@@ -103,6 +109,9 @@ func (c *Client) AnswerDomainQuery() error {
 			pages++
 		}
 		data := map[string]any{"id": q.ID, "attempt": attempt, "page": i, "pages": pages, "until": page.Until, "rows": page.Rows}
+		if active {
+			data["active"] = true
+		}
 		const path = "/api/v1/server/UniProxy/domainUsage"
 		r, err := c.client.R().SetContext(store.Context()).SetBody(data).Post(path)
 		if err = c.checkResponse(r, path, err); err != nil {

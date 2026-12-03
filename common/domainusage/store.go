@@ -27,16 +27,18 @@ type Flow struct {
 	starts int64
 }
 type Row struct {
-	Host        string  `json:"host"`
-	Raw         int64   `json:"raw"`
-	Weighted    float64 `json:"weighted"`
-	Connections int64   `json:"connections"`
+	Host              string  `json:"host"`
+	Raw               int64   `json:"raw"`
+	Weighted          float64 `json:"weighted"`
+	Connections       int64   `json:"connections"`
+	ActiveConnections int     `json:"active_connections,omitempty"`
 }
 
 func (r *Row) add(v Row) {
 	r.Raw += v.Raw
 	r.Weighted += v.Weighted
 	r.Connections += v.Connections
+	r.ActiveConnections += v.ActiveConnections
 }
 
 const maxTrackedKeys = 32768
@@ -320,13 +322,18 @@ func (s *Store) QueryPage(uid int, day time.Time, after *string) (Page, error) {
 // writing an extra hourly batch. Freeze them alongside the first disk page so
 // an hourly flush cannot move those bytes to disk between the two reads.
 func (s *Store) LivePages(uid int, now time.Time) func(*string) (Page, error) {
-	return s.windowPages(uid, now, now, 30)
+	return s.windowPages(uid, now, now, 30, false)
 }
 
 // DayPages reads just the selected UTC bucket. Until == 0 means that no
 // retained bucket or in-memory sample can vouch for the requested day.
 func (s *Store) DayPages(uid int, day, now time.Time) func(*string) (Page, error) {
-	return s.windowPages(uid, day, now, 1)
+	return s.windowPages(uid, day, now, 1, false)
+}
+
+// ActiveDayPages adds a snapshot of open flows to today's UTC counters.
+func (s *Store) ActiveDayPages(uid int, now time.Time) func(*string) (Page, error) {
+	return s.windowPages(uid, now, now, 1, true)
 }
 
 func ValidDay(day, now time.Time) bool {
@@ -334,7 +341,7 @@ func ValidDay(day, now time.Time) bool {
 	return !day.Before(today.AddDate(0, 0, -29)) && !day.After(today)
 }
 
-func (s *Store) windowPages(uid int, day, now time.Time, days int) func(*string) (Page, error) {
+func (s *Store) windowPages(uid int, day, now time.Time, days int, includeActive bool) func(*string) (Page, error) {
 	first := day.UTC().AddDate(0, 0, 1-days).Format(time.DateOnly)
 	last := day.UTC().Format(time.DateOnly)
 	today := now.UTC().Format(time.DateOnly)
@@ -344,7 +351,7 @@ func (s *Store) windowPages(uid int, day, now time.Time, days int) func(*string)
 		if after == nil {
 			s.ioMu.Lock()
 			defer s.ioMu.Unlock()
-			rows, pending = s.liveRows(uid, first, last, last == today)
+			rows, pending = s.liveRows(uid, first, last, last == today, includeActive)
 		}
 		page, err := s.queryPage(uid, day, days, after, rows)
 		if last == today {
@@ -359,7 +366,7 @@ func (s *Store) windowPages(uid int, day, now time.Time, days int) func(*string)
 	}
 }
 
-func (s *Store) liveRows(uid int, first, last string, current bool) ([]Row, bool) {
+func (s *Store) liveRows(uid int, first, last string, current, includeActive bool) ([]Row, bool) {
 	// A pending billing response can still supply the rate for its interval.
 	s.billingMu.Lock()
 	s.mu.Lock()
@@ -387,8 +394,12 @@ func (s *Store) liveRows(uid int, first, last string, current bool) ([]Row, bool
 		for k, flow := range s.flows {
 			if k.UID == uid {
 				raw := flow.Bytes.Load()
-				if raw != 0 || flow.starts != 0 {
-					add(k.Host, Row{Raw: raw, Weighted: float64(raw) * s.rate, Connections: flow.starts})
+				active := 0
+				if includeActive {
+					active = flow.refs
+				}
+				if raw != 0 || flow.starts != 0 || active > 0 {
+					add(k.Host, Row{Raw: raw, Weighted: float64(raw) * s.rate, Connections: flow.starts, ActiveConnections: active})
 				}
 			}
 		}
