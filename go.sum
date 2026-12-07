@@ -92,12 +92,8 @@ github.com/AzureAD/microsoft-authentication-library-for-go v1.4.2/go.mod h1:wP83
 github.com/BurntSushi/toml v0.3.1/go.mod h1:xHWCNGjB5oqiDr8zfno3MHue2Ht5sIBksp03qcyfWMU=
 github.com/BurntSushi/xgb v0.0.0-20160522181843-27f122750802/go.mod h1:IVnqGOEym/WlBOVXweHU+Q+/VP0lqqI8lqeDx9IjBqo=
 github.com/DataDog/datadog-go v3.2.0+incompatible/go.mod h1:LButxg5PwREeZtORoXG3tL4fMGNddJ+vMq1mwgfaqoQ=
-github.com/Designdocs/Xray-core v0.0.0-20261125054450-18230a40fd74 h1:zQ+lXRZY60Vgf3AudJEgUEAKvxOd9cepMn2+iCE3rDQ=
-github.com/Designdocs/Xray-core v0.0.0-20261125054450-18230a40fd74/go.mod h1:cqmShMPKrFGoYRfBwrnaddOo27IlBvJb1II+MNzQi2w=
 github.com/Designdocs/Xray-core v0.0.0-20261129013744-1e7aee713723 h1:or6NgWudGxxYhAvawg7ZpXlRWNttpXa1DIqUJK7rbdo=
 github.com/Designdocs/Xray-core v0.0.0-20261129013744-1e7aee713723/go.mod h1:cqmShMPKrFGoYRfBwrnaddOo27IlBvJb1II+MNzQi2w=
-github.com/Designdocs/sing-box_mod v1.13.0-alpha.5.0.20261115142134-a970e771f45b h1:UXAWP27XZ/QuzSylwIGWyXE1mCU/NZd3o+FSmf/spBc=
-github.com/Designdocs/sing-box_mod v1.13.0-alpha.5.0.20261115142134-a970e771f45b/go.mod h1:rwGX9/n2y+Hotk+4AF0kNFGelIQIUq6EUVo5UsuyO2s=
 github.com/Designdocs/sing-box_mod v1.13.0-alpha.5.0.20261126042328-cf2c30479498 h1:zC7mbs/7f/5E3zSdVPgsMoXMn3oFM0tVNr+JR06hteM=
 github.com/Designdocs/sing-box_mod v1.13.0-alpha.5.0.20261126042328-cf2c30479498/go.mod h1:rwGX9/n2y+Hotk+4AF0kNFGelIQIUq6EUVo5UsuyO2s=
 github.com/HdrHistogram/hdrhistogram-go v1.1.0/go.mod h1:yDgFjdqOqDEKOvasDdhWNXYg9BVp4O+o5f6V/ehm6Oo=
