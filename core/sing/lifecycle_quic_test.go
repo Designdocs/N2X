@@ -97,7 +97,12 @@ func TestQUICLifecycle(t *testing.T) {
 				t.Fatal("inbound was not created")
 			}
 
-			added, err := core.AddUsers(&vCore.AddUsersParams{Tag: tag, Users: lifecycleUsers, NodeInfo: info})
+			added, err := core.AddUsers(&vCore.AddUsersParams{Tag: tag, Users: []panel.UserInfo{}, NodeInfo: info})
+			if err != nil || added != 0 {
+				t.Fatalf("AddUsers(empty) = (%d, %v), want (0, nil)", added, err)
+			}
+
+			added, err = core.AddUsers(&vCore.AddUsersParams{Tag: tag, Users: lifecycleUsers, NodeInfo: info})
 			if err != nil {
 				t.Fatalf("AddUsers: %v", err)
 			}

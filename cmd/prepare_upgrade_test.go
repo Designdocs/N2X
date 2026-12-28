@@ -111,3 +111,49 @@ func TestPrepareUpgradeRequiresEveryNodeAndConsumesOnce(t *testing.T) {
 		t.Fatalf("restore: %v requests=%d (was %d)", err, calls.Load(), initialCalls)
 	}
 }
+
+func TestPrepareUpgradeAllowsExplicitEmptyUserList(t *testing.T) {
+	var userStatus atomic.Int32
+	userStatus.Store(http.StatusOK)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		endpoint := filepath.Base(r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		switch endpoint {
+		case "config":
+			fmt.Fprint(w, `{"server_port":10443}`)
+		case "user":
+			if code := int(userStatus.Load()); code != http.StatusOK {
+				w.WriteHeader(code)
+				return
+			}
+			fmt.Fprint(w, `{"users":[]}`)
+		case "alivelist":
+			fmt.Fprint(w, `{"alive":{},"kicked":{}}`)
+		default:
+			t.Errorf("unexpected request %s", endpoint)
+		}
+	}))
+	defer srv.Close()
+
+	c := conf.New()
+	c.NodeConfig = []conf.NodeConfig{
+		{ApiConfig: conf.ApiConfig{NodeID: 324, NodeType: "hysteria", APIHost: srv.URL, Key: "fixture-key"}},
+	}
+	path := filepath.Join(t.TempDir(), "handoff")
+	if err := prepareUpgrade(c, path); err != nil {
+		t.Fatalf("prepareUpgrade with explicit empty user list: %v", err)
+	}
+	data, err := readUpgradeData(c, path, true)
+	if err != nil {
+		t.Fatalf("readUpgradeData: %v", err)
+	}
+	if len(data) != 1 || data[0].Users == nil || len(data[0].Users) != 0 {
+		t.Fatalf("unexpected prepared users: %+v", data)
+	}
+
+	// An unexpected 304 Not Modified yields a nil user list and must still be rejected.
+	userStatus.Store(http.StatusNotModified)
+	if err := prepareUpgrade(c, path); err == nil || !strings.Contains(err.Error(), "no usable user list") {
+		t.Fatalf("expected 304 to be rejected as no usable user list, got %v", err)
+	}
+}

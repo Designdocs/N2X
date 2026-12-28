@@ -122,8 +122,8 @@ func (c *Controller) start(prepared *panel.PreparedNode) error {
 		}
 		c.aliveMap = cloneAliveMap(c.aliveMap)
 	}
-	if len(c.userList) == 0 && node.Type != "snell" {
-		return startError(StagePanel, "add users error: not have any user")
+	if c.userList == nil {
+		return startError(StagePanel, "get user list error: no usable user list")
 	}
 	if len(c.Options.Name) == 0 {
 		c.tag = c.buildNodeTag(node)

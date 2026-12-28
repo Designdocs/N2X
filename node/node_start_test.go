@@ -144,6 +144,57 @@ func TestSnellStartsWithEmptyRoster(t *testing.T) {
 	t.Cleanup(func() { _ = controller.Close() })
 }
 
+func TestNonSnellNodeStartsWithEmptyRosterAndRejectsNilRoster(t *testing.T) {
+	limiter.Init()
+	certDir := t.TempDir()
+	options := &conf.Options{
+		CertConfig: &conf.CertConfig{
+			CertMode:   "self",
+			CertDomain: "hysteria.example.com",
+			CertFile:   filepath.Join(certDir, "fullchain.cer"),
+			KeyFile:    filepath.Join(certDir, "cert.key"),
+		},
+	}
+	server := fakePanel(t, nodeBody(`"version":2`), `{"users":[]}`)
+	client, err := panel.New(&conf.ApiConfig{APIHost: server.URL, Key: "token", NodeType: "hysteria", NodeID: 324})
+	if err != nil {
+		t.Fatal(err)
+	}
+	controller := NewController(&startStubCore{}, client, options, nil)
+	if err := controller.Start(); err != nil {
+		t.Fatalf("expected hysteria node with explicit empty roster to start, got %v", err)
+	}
+	t.Cleanup(func() { _ = controller.Close() })
+
+	notModified := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/server/UniProxy/config":
+			_, _ = w.Write([]byte(*nodeBody(`"version":2`)))
+		case "/api/v1/server/UniProxy/user":
+			w.WriteHeader(http.StatusNotModified)
+		case "/api/v1/server/UniProxy/alivelist":
+			_, _ = w.Write([]byte(`{"alive":{}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(notModified.Close)
+
+	nodes := []conf.NodeConfig{
+		{ApiConfig: conf.ApiConfig{APIHost: notModified.URL, Key: "token", NodeType: "hysteria", NodeID: 324}},
+	}
+	n := New()
+	failures, err := n.Start(nodes, &startStubCore{})
+	defer n.Close()
+	if err != nil {
+		t.Fatalf("Start returned %v", err)
+	}
+	if len(failures) != 1 || failures[0].Stage != StagePanel || !strings.Contains(failures[0].Err.Error(), "no usable user list") {
+		t.Fatalf("expected StagePanel no usable user list failure for 304, got %+v", failures)
+	}
+}
+
 func TestSnellModeReloadRetriesAfterRosterFailure(t *testing.T) {
 	var changing, failRoster atomic.Bool
 	defaultConfig := *nodeBody(`"version":6,"psk":"test-shared-key"`)

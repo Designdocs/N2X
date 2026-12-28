@@ -49,7 +49,7 @@ func (c *Client) PrepareNode(options *conf.Options) (*PreparedNode, error) {
 	if err != nil {
 		return nil, fmt.Errorf("get user list: %w", err)
 	}
-	if data.Users == nil || (len(data.Users) == 0 && info.Type != "snell") {
+	if data.Users == nil {
 		return nil, errors.New("no usable user list")
 	}
 	for _, user := range data.Users {
