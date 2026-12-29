@@ -132,8 +132,8 @@ func TestSchedulerDueOnceAndNeverOutsideWindow(t *testing.T) {
 	// Configure a fresh scheduler, then simulate waking up after its window.
 	s = &restartScheduler{}
 	s.configure(options)
-	first = s.next.In(time.UTC)
-	missed := time.Date(first.Year(), first.Month(), first.Day(), 6, 0, 0, 0, time.UTC)
+	first = s.next.In(s.location)
+	missed := time.Date(first.Year(), first.Month(), first.Day(), 6, 0, 0, 0, s.location)
 	if s.due(missed) != nil {
 		t.Fatal("missed window caused a daytime restart")
 	}

@@ -6,8 +6,12 @@ import (
 	_ "time/tzdata" // Keep named timezones available on minimal installations.
 )
 
+const MaintenanceTimezone = "Asia/Shanghai"
+
+var maintenanceLocation = time.FixedZone(MaintenanceTimezone, 8*60*60)
+
 // ScheduledRestartConfig schedules a process restart after a minimum uptime,
-// within a local daily window. The zero Enabled value keeps legacy configs off.
+// within a daily window in Shanghai time. The zero Enabled value keeps legacy configs off.
 type ScheduledRestartConfig struct {
 	Enabled      bool   `json:"Enabled"`
 	IntervalDays int    `json:"IntervalDays"`
@@ -38,10 +42,22 @@ func (c ScheduledRestartConfig) Window() (start, end time.Duration, err error) {
 }
 
 func (c ScheduledRestartConfig) Location() (*time.Location, error) {
-	if c.Timezone == "" {
-		return time.Local, nil
+	if c.Timezone != "" {
+		if _, err := time.LoadLocation(c.Timezone); err != nil {
+			return nil, err
+		}
 	}
-	return time.LoadLocation(c.Timezone)
+	return maintenanceLocation, nil
+}
+
+// MaintenanceWindow preserves an explicitly configured Shanghai dawn slot.
+// Older configurations outside dawn fall back without failing startup.
+func (c ScheduledRestartConfig) MaintenanceWindow() (start, end time.Duration, err error) {
+	start, end, err = c.Window()
+	if err == nil && end > 6*time.Hour {
+		return 3 * time.Hour, 5 * time.Hour, nil
+	}
+	return
 }
 
 func (v *validator) checkScheduledRestart(c ScheduledRestartConfig) {

@@ -35,7 +35,7 @@ func New() *Conf {
 	return &Conf{
 		WSScanGuard:      WSScanGuardConfig{LogMaxMB: 10},
 		MemoryConfig:     MemoryConfig{SoftLimitPercent: 70, RestartPercent: 90},
-		ScheduledRestart: ScheduledRestartConfig{IntervalDays: 3, StartTime: "03:00", EndTime: "05:00"},
+		ScheduledRestart: ScheduledRestartConfig{IntervalDays: 3, StartTime: "03:00", EndTime: "05:00", Timezone: MaintenanceTimezone},
 		LogConfig: LogConfig{
 			Level:  "info",
 			Output: "",

@@ -41,7 +41,7 @@ func (s *restartScheduler) configure(options conf.ScheduledRestartConfig) {
 		return
 	}
 	// Server and watcher validate these before applying the config.
-	start, end, err := options.Window()
+	start, end, err := options.MaintenanceWindow()
 	if err != nil {
 		log.WithError(err).Error("Invalid scheduled restart window")
 		return
