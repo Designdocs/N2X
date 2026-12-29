@@ -22,6 +22,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -37,10 +38,16 @@ import (
 )
 
 const (
-	wsAuthTimeout         = 10 * time.Second
+	// The panel accepts nodes one at a time, so after its restart the whole
+	// fleet queues here. Giving up early only sends us to the back of the line.
+	wsHandshakeTimeout    = 30 * time.Second
 	wsMinReconnectBackoff = 3 * time.Second
 	wsMaxReconnectBackoff = 60 * time.Second
-	wsWriteTimeout        = 10 * time.Second
+	// A session must stay authenticated this long to count as healthy. Shorter
+	// ones keep backing off, so a panel that drops us right after auth is not
+	// hammered every few seconds.
+	wsStableSession = 60 * time.Second
+	wsWriteTimeout  = 10 * time.Second
 	// X-Board pings every 55s; anything longer than that + tolerance means
 	// the socket is dead and we should reconnect. 150s gives ~2.7x margin.
 	wsReadTimeout = 150 * time.Second
@@ -102,6 +109,7 @@ type wsDriver struct {
 	conn      *websocket.Conn
 	writeMu   sync.Mutex // serializes writes on the active conn
 	connected atomic.Bool
+	authedAt  time.Time // current session's auth time; run loop goroutine only
 
 	logFields log.Fields
 }
@@ -191,10 +199,26 @@ func (d *wsDriver) Send(event string, data any) error {
 	return nil
 }
 
-// runLoop keeps one session alive at a time with exponential backoff.
+// wsBackoff tracks the reconnect delay across sessions.
+type wsBackoff struct{ ceiling time.Duration }
+
+// next returns the wait before redialing. authedAt is when the finished session
+// authenticated, or zero if it never did. The wait is random within the upper
+// half of the current step so nodes cut off together do not return together.
+func (b *wsBackoff) next(authedAt, now time.Time) time.Duration {
+	if b.ceiling == 0 || (!authedAt.IsZero() && now.Sub(authedAt) >= wsStableSession) {
+		b.ceiling = wsMinReconnectBackoff
+	}
+	half := b.ceiling / 2
+	wait := half + rand.N(half+1)
+	b.ceiling = min(b.ceiling*2, wsMaxReconnectBackoff)
+	return wait
+}
+
+// runLoop keeps one session alive at a time with jittered exponential backoff.
 func (d *wsDriver) runLoop() {
 	defer d.wg.Done()
-	backoff := wsMinReconnectBackoff
+	var backoff wsBackoff
 	for {
 		if d.ctx.Err() != nil {
 			return
@@ -207,10 +231,11 @@ func (d *wsDriver) runLoop() {
 		if d.ctx.Err() != nil {
 			return
 		}
+		wait := backoff.next(d.authedAt, time.Now())
 		if err != nil {
 			log.WithFields(d.logFields).
 				WithError(err).
-				Warnf("ws session ended, retry in %s", backoff)
+				Warnf("ws session ended, retry in %s", wait.Round(time.Millisecond))
 		} else {
 			log.WithFields(d.logFields).Info("ws session ended cleanly, retry soon")
 		}
@@ -218,11 +243,7 @@ func (d *wsDriver) runLoop() {
 		select {
 		case <-d.ctx.Done():
 			return
-		case <-time.After(backoff):
-		}
-		backoff *= 2
-		if backoff > wsMaxReconnectBackoff {
-			backoff = wsMaxReconnectBackoff
+		case <-time.After(wait):
 		}
 	}
 }
@@ -230,6 +251,7 @@ func (d *wsDriver) runLoop() {
 // runSession dials, stores the conn, runs the read pump, and cleans up.
 // Any error causes the outer runLoop to back off and retry.
 func (d *wsDriver) runSession() error {
+	d.authedAt = time.Time{}
 	u, err := url.Parse(d.cfg.URL)
 	if err != nil {
 		return fmt.Errorf("parse url: %w", err)
@@ -243,7 +265,7 @@ func (d *wsDriver) runSession() error {
 	u.RawQuery = q.Encode()
 
 	dialer := *websocket.DefaultDialer
-	dialer.HandshakeTimeout = wsAuthTimeout
+	dialer.HandshakeTimeout = wsHandshakeTimeout
 	// Same IPv4-first rule as the HTTP client so the panel sees one source
 	// IP for both channels and merges them into a single backend card.
 	dialer.NetDialContext = newPanelDialContext(d.cfg.SendIP)
@@ -307,6 +329,7 @@ func (d *wsDriver) handleMessage(raw []byte) error {
 
 	switch evt.Event {
 	case "auth.success":
+		d.authedAt = time.Now()
 		d.connected.Store(true)
 		log.WithFields(d.logFields).Info("ws authenticated")
 		if d.cfg.Hooks.OnAuthSuccess != nil {
