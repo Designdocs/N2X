@@ -18,6 +18,7 @@ const (
 )
 
 type Node struct {
+	publicWebsites       *publicSnellWebsites
 	websites             snellWebsites
 	mu                   sync.Mutex
 	controllers          []*Controller
@@ -30,6 +31,7 @@ type Node struct {
 
 func New() *Node {
 	return &Node{
+		publicWebsites:       newPublicSnellWebsites(443),
 		httpsRedirectManager: newHTTPSRedirectManager(defaultHTTPSRedirectListenAddress),
 	}
 }
@@ -110,6 +112,7 @@ func (n *Node) startController(
 ) error {
 	controller := NewController(core, client, options, n.httpsRedirectManager)
 	controller.websites = &n.websites
+	controller.publicWebsites = n.publicWebsites
 	if err := controller.start(prepared); err != nil {
 		// Start can fail after registering the limiter, hooks or the core
 		// node; roll those back so the next attempt starts clean.

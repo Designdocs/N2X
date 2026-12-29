@@ -19,6 +19,7 @@ type Controller struct {
 	domainStop, domainDone    chan struct{}
 	domainAnswerRunning       atomic.Bool
 	domainAnswerDone          sync.WaitGroup
+	publicWebsites            *publicSnellWebsites
 	websites                  *snellWebsites
 	websiteLease              *snellWebsiteLease
 	websiteOrigin             panel.SnellWebsiteFallback
@@ -154,6 +155,7 @@ func (c *Controller) start(prepared *panel.PreparedNode) error {
 			return startError(StageCert, "request cert error: %w", err)
 		}
 	}
+	c.reservePublicWebPort(node)
 	website, err := c.prepareSnellWebsite(node)
 	if err != nil {
 		return startError(StageCert, "prepare Snell website: %w", err)
@@ -183,6 +185,7 @@ func (c *Controller) start(prepared *panel.PreparedNode) error {
 	// window from the default rate instead of the user's plan.
 	c.publishArtXUserRates()
 	c.refreshHTTPSRedirect(node)
+	c.syncPublicWebsite(node)
 	c.startDomainUsage()
 	c.startTasks(node)
 	return nil
@@ -205,6 +208,7 @@ func (c *Controller) Close() error {
 	}
 	c.apiClient.SetAliveUpdateHook(nil)
 	c.apiClient.SetKickedUpdateHook(nil)
+	defer c.syncPublicWebsite(nil)
 	c.websiteLease.release()
 	c.websiteLease = nil
 	c.stopArtXPressureSampler()

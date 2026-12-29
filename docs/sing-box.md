@@ -116,6 +116,13 @@ then serves the built-in page with the local website certificate. The public Sne
 port can be `443`, `8443`, or another configured TCP port. Include the public
 port in the browser URL when using a port other than `443`.
 
+When the node uses another public port, N2X also listens on TCP 443 at the
+node's listen address if available. Visit `https://<website-hostname>/` to
+open the same HTTPS website. Use the configured node port for Snell clients.
+If TCP 443 is occupied, the node and its website fallback continue on the
+configured port. N2X releases TCP 443 again when another node on the same
+server needs it, including the ArtX HTTPS redirect.
+
 Use a trusted certificate covering the website hostname. For direct Snell,
 local `CertConfig` with `dns` or `http` enables automatic issuance and
 renewal. The built-in website reads the configured certificate and key. With

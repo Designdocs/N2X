@@ -142,6 +142,9 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 	}
 	var website *snellWebsiteChange
 	if err == nil && newN != nil {
+		if c.reservePublicWebPort(newN) {
+			defer func() { c.syncPublicWebsite(c.info) }()
+		}
 		website, err = c.prepareSnellWebsite(newN)
 		defer website.discard()
 		if err != nil {
@@ -283,6 +286,7 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 		website.apply(c)
 		c.syncCertRenewal(newN)
 		c.refreshHTTPSRedirect(newN)
+		c.syncPublicWebsite(newN)
 		c.publishArtXUserRates()
 		// The replacement node may have switched into or out of native
 		// ArtX wire, so the sampler is rebuilt rather than left running.
