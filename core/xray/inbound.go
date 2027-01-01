@@ -120,9 +120,10 @@ func buildInbound(option *conf.Options, nodeInfo *panel.NodeInfo, tag string) (*
 		}
 		if network == "xdrive" {
 			// The node is the TLS client of the storage service here, so the
-			// node certificate has no use.
+			// node certificate has no use. The system store lets operators
+			// trust the private CA of their own database.
 			in.StreamSetting.Security = "tls"
-			in.StreamSetting.TLSSettings = &coreConf.TLSConfig{}
+			in.StreamSetting.TLSSettings = &coreConf.TLSConfig{UseSystemCA: true}
 			break
 		}
 		tlsConfig, err := buildInboundTLSConfig(option, nodeInfo)
