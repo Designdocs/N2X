@@ -1,7 +1,8 @@
 # The sing-box core
 
-The completed local sing-box v1.14.4 merge, source directories and validation
-results are recorded in [the migration report](sing-box-1.14.4-migration-2026-10-26.md).
+The core follows sing-box v1.14.13; see [the upgrade report](sing-box-1.14.13-upgrade-2027-01-01.md).
+The original v1.14 migration is recorded in
+[the migration report](sing-box-1.14.4-migration-2026-10-26.md).
 The earlier compatibility-only update remains documented in
 [the first sync report](upstream-sync-2026-10-26.md).
 The new core commits are published and pinned in go.mod. CI, Docker and release

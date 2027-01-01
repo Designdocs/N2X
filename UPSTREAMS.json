@@ -19,19 +19,19 @@
       "module": "github.com/sagernet/sing-box",
       "replacement": "github.com/Designdocs/sing-box_mod",
       "strategy": "replacement",
-      "ref": "v1.13.0-alpha.5.0.20261126042328-cf2c30479498",
-      "source_commit": "cf2c304794983957a786302e2aae5c1ec6027275",
+      "ref": "v1.13.0-alpha.5.0.20270101122912-f6e574539463",
+      "source_commit": "f6e57453946347f1cc111595391f14c1badd2ec0",
       "upstream": "https://github.com/Designdocs/sing-box_mod",
       "official_upstream": "https://github.com/SagerNet/sing-box",
-      "stable_tag": "v1.14.4",
+      "stable_tag": "v1.14.13",
       "group": "core",
-      "notes": "Manual stable merge required before repinning. Preserve Scope lifecycle, dynamic users, AnyTLS cleanup, Naive browser proxy and per-node sniff/resolve. Compatibility copy origins are recorded in the fork. CVE-2026-98432 mitigation disables implicit MPTCP while preserving explicit opt-in and existing fork extensions. TUIC pre-read payloads use owned buffers with synchronized Read/Close state; preserve revocation and active-user wire compatibility."
+      "notes": "Manual stable merge required before repinning. Preserve Scope lifecycle, dynamic users, AnyTLS cleanup, Naive browser proxy and per-node sniff/resolve. Compatibility copy origins are recorded in the fork; a git merge never updates them, so three-way merge them whenever sing-vmess or sing-quic changes. CVE-2026-98432 mitigation disables implicit MPTCP while preserving explicit opt-in and existing fork extensions. TUIC pre-read payloads use owned buffers with synchronized Read/Close state; preserve revocation and active-user wire compatibility."
     },
     {
       "name": "sing",
       "module": "github.com/sagernet/sing",
       "strategy": "version",
-      "ref": "v0.9.7-0.20261023115459-5dc452e537bf",
+      "ref": "v0.9.7-0.20261230095658-58e6c43ce4bb",
       "group": "shared-core",
       "notes": "Exact shared dependency validated with both cores. Revalidate production tags, wire compatibility and accounting before changing."
     },
@@ -39,7 +39,7 @@
       "name": "sing-mux",
       "module": "github.com/sagernet/sing-mux",
       "strategy": "version",
-      "ref": "v0.3.10-0.20260929204512-caf09fe32475",
+      "ref": "v0.3.10-0.20261230102415-5a3948a84c7e",
       "group": "shared-core",
       "notes": "Exact shared dependency validated with both cores. Revalidate production tags, wire compatibility and accounting before changing."
     },
@@ -47,7 +47,7 @@
       "name": "sing-quic",
       "module": "github.com/sagernet/sing-quic",
       "strategy": "version",
-      "ref": "v0.7.2-0.20261020082049-7e0a5869a5f4",
+      "ref": "v0.7.2-0.20261230081637-f9ebbd469c9a",
       "group": "shared-core",
       "notes": "Exact shared dependency validated with both cores. Revalidate production tags, wire compatibility and accounting before changing."
     },
@@ -55,7 +55,7 @@
       "name": "quic-go",
       "module": "github.com/sagernet/quic-go",
       "strategy": "version",
-      "ref": "v0.61.0-sing-box-mod.12",
+      "ref": "v0.61.0-sing-box-mod.16",
       "group": "shared-core",
       "notes": "Exact shared dependency validated with both cores. Revalidate production tags, wire compatibility and accounting before changing."
     },
@@ -63,7 +63,7 @@
       "name": "sing-vmess",
       "module": "github.com/sagernet/sing-vmess",
       "strategy": "version",
-      "ref": "v0.2.9-0.20261019223527-a0c58542bd9d",
+      "ref": "v0.2.9-0.20261222105445-389585b06e6f",
       "group": "shared-core",
       "notes": "Exact shared dependency validated with both cores. Revalidate production tags, wire compatibility and accounting before changing."
     },
@@ -71,7 +71,7 @@
       "name": "sing-shadowsocks",
       "module": "github.com/sagernet/sing-shadowsocks",
       "strategy": "version",
-      "ref": "v0.2.9-0.20260929204512-65740e0f0e3e",
+      "ref": "v0.2.9-0.20261222105445-c2a6315dad87",
       "group": "shared-core",
       "notes": "Exact shared dependency validated with both cores. Revalidate production tags, wire compatibility and accounting before changing."
     },
@@ -85,7 +85,7 @@
     }
   ],
   "local_sync": {
-    "checked_on": "2026-11-24",
+    "checked_on": "2027-01-01",
     "integration": "Published module replacements; optional local go.work for development",
     "published_pins": "Core commits pushed and resolved through the public Go module proxy/checksum workflow. CI, Docker and release builds use GOWORK=off.",
     "xray_core": {
@@ -99,23 +99,23 @@
     },
     "sing_box": {
       "upstream": "https://github.com/SagerNet/sing-box",
-      "stable_tag": "v1.14.4",
-      "stable_commit": "c005f35300ce76427dc285481ec5695f5b179cd2",
-      "fork_commit": "30c58a50df0b424bbf02eafa383fad9ea4a9e19c",
-      "previous_fork_commit": "e538b13869127eb336b2df8f1bd90cfc77dff598",
+      "stable_tag": "v1.14.13",
+      "stable_commit": "e154af25aba0511eb2d8efd89178c5e2ed619007",
+      "fork_commit": "f6e57453946347f1cc111595391f14c1badd2ec0",
+      "previous_fork_commit": "cf2c304794983957a786302e2aae5c1ec6027275",
       "local_path": "../sing-box_mod-memory",
-      "action": "stable v1.14.4 with dynamic lifecycle, Naive browser/native paths and synchronized shared AnyTLS stream closure; CVE-2026-98432 default MPTCP mitigation; synchronize TUIC pre-read buffer ownership and connection revocation without changing the wire format"
+      "action": "stable v1.14.13 with dynamic lifecycle, Naive browser/native paths and synchronized shared AnyTLS stream closure; CVE-2026-98432 default MPTCP mitigation; synchronize TUIC pre-read buffer ownership and connection revocation without changing the wire format"
     },
     "resolved_dependencies": {
-      "github.com/sagernet/sing": "v0.9.7-0.20261023115459-5dc452e537bf",
-      "github.com/sagernet/sing-mux": "v0.3.10-0.20260929204512-caf09fe32475",
-      "github.com/sagernet/sing-quic": "v0.7.2-0.20261020082049-7e0a5869a5f4",
-      "github.com/sagernet/quic-go": "v0.61.0-sing-box-mod.12",
-      "github.com/sagernet/sing-vmess": "v0.2.9-0.20261019223527-a0c58542bd9d",
-      "github.com/sagernet/sing-shadowsocks": "v0.2.9-0.20260929204512-65740e0f0e3e",
+      "github.com/sagernet/sing": "v0.9.7-0.20261230095658-58e6c43ce4bb",
+      "github.com/sagernet/sing-mux": "v0.3.10-0.20261230102415-5a3948a84c7e",
+      "github.com/sagernet/sing-quic": "v0.7.2-0.20261230081637-f9ebbd469c9a",
+      "github.com/sagernet/quic-go": "v0.61.0-sing-box-mod.16",
+      "github.com/sagernet/sing-vmess": "v0.2.9-0.20261222105445-389585b06e6f",
+      "github.com/sagernet/sing-shadowsocks": "v0.2.9-0.20261222105445-c2a6315dad87",
       "github.com/quic-go/qpack": "v0.6.0"
     },
-    "report": "docs/sing-box-1.14.4-migration-2026-10-26.md",
+    "report": "docs/sing-box-1.14.13-upgrade-2027-01-01.md",
     "security_patch": {
       "cve": "CVE-2026-98432",
       "xray_reference_release": "v26.10.31",
