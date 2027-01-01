@@ -332,6 +332,6 @@ require (
 	lukechampine.com/blake3 v1.5.3 // indirect
 )
 
-replace github.com/xtls/xray-core => github.com/Designdocs/Xray-core v0.0.0-20270101131502-4194ed39f500
+replace github.com/xtls/xray-core => github.com/Designdocs/Xray-core v0.0.0-20270101142133-aee246b46719
 
 replace github.com/sagernet/sing-box => github.com/Designdocs/sing-box_mod v1.13.0-alpha.5.0.20270101122912-f6e574539463

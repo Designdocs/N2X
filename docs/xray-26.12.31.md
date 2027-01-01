@@ -30,6 +30,7 @@ N2X 的 Xray 核心从官方 v26.11.9 基线升级到 [v26.12.31](https://github
   - 必须启用 VLESS Encryption，不能使用 flow 或 REALITY。
   - 节点安全设为 TLS 时，表示节点以 TLS 连接存储服务，不使用节点证书。自建数据库用私有 CA 时，把 CA 加入节点系统的证书库即可；Xray 客户端还需在 `tlsSettings` 中设置 `"useSystemCA": true`。
   - 节点不监听端口，客户端与节点须指向同一份存储。每个节点使用独立的表或前缀。
+- **armv7 修复**（旧版本已有的问题）：Shadowsocks 用户缓存的 64 位时间戳在 32 位 ARM 上未对齐，同一用户再次连接时 N2X 会退出。
 - WebSocket、gRPC、MASQUE 改用核心自己的实现，XHTTP 客户端可模拟 Chrome、Firefox、Safari 的 HTTP/2 特征。这些随核心生效，无需配置。
 
 数据库示例（面板 `networkSettings`）：
