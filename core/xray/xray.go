@@ -12,15 +12,13 @@ import (
 	"github.com/Designdocs/N2X/conf"
 	vCore "github.com/Designdocs/N2X/core"
 	"github.com/Designdocs/N2X/core/xray/app/dispatcher"
-	_ "github.com/Designdocs/N2X/core/xray/distro/all"
 	log "github.com/sirupsen/logrus"
 	"github.com/xtls/xray-core/app/proxyman"
+	"github.com/xtls/xray-core/app/proxyman/inbound"
 	"github.com/xtls/xray-core/app/stats"
 	"github.com/xtls/xray-core/common/serial"
 	"github.com/xtls/xray-core/core"
-	"github.com/xtls/xray-core/features/inbound"
-	"github.com/xtls/xray-core/features/outbound"
-	"github.com/xtls/xray-core/features/routing"
+	"github.com/xtls/xray-core/core/runtime"
 	coreConf "github.com/xtls/xray-core/infra/conf"
 )
 
@@ -34,8 +32,8 @@ func init() {
 type Xray struct {
 	access                    sync.Mutex
 	Server                    *core.Instance
-	ihm                       inbound.Manager
-	ohm                       outbound.Manager
+	ihm                       *inbound.Manager
+	ohm                       runtime.OutboundManager
 	dispatcher                *dispatcher.DefaultDispatcher
 	users                     *UserMap
 	nodeReportMinTrafficBytes map[string]int64
@@ -144,11 +142,11 @@ func getCore(c *conf.XrayConfig) *core.Instance {
 	policyConfig, _ := corePolicyConfig.Build()
 	app := []*serial.TypedMessage{
 		serial.ToTypedMessage(coreLogConfig.Build()),
-		serial.ToTypedMessage(&dispatcher.Config{}),
 		serial.ToTypedMessage(&stats.Config{}),
 		serial.ToTypedMessage(&proxyman.InboundConfig{}),
 	}
 	ctx := withWSScanGuard(context.Background(), c.WSScanGuard)
+	extensions := core.Extensions{Dispatcher: new(dispatcher.DefaultDispatcher)}
 	var manager *outboundManager
 	if c.OutboundConfigPath == "" {
 		app = append(app, serial.ToTypedMessage(&proxyman.OutboundConfig{}))
@@ -157,10 +155,10 @@ func getCore(c *conf.XrayConfig) *core.Instance {
 		if err != nil {
 			log.WithField("err", err).Panic("Failed to create outbound manager")
 		}
-		ctx = dispatcher.WithOutboundManager(ctx, manager)
+		extensions.Outbound = manager
 	}
 	app = append(app, serial.ToTypedMessage(policyConfig), serial.ToTypedMessage(dnsConfig), serial.ToTypedMessage(routeConfig))
-	server, err := core.NewWithContext(ctx, &core.Config{App: app, Inbound: inBoundConfig})
+	server, err := core.NewWithContext(core.WithExtensions(ctx, extensions), &core.Config{App: app, Inbound: inBoundConfig})
 	if err != nil {
 		log.WithField("err", err).Panic("failed to create instance")
 	}
@@ -183,9 +181,9 @@ func (c *Xray) Start() error {
 	if err := c.Server.Start(); err != nil {
 		return err
 	}
-	c.ihm = c.Server.GetFeature(inbound.ManagerType()).(inbound.Manager)
-	c.ohm = c.Server.GetFeature(outbound.ManagerType()).(outbound.Manager)
-	c.dispatcher = c.Server.GetFeature(routing.DispatcherType()).(*dispatcher.DefaultDispatcher)
+	c.ihm = c.Server.Inbound
+	c.ohm = c.Server.Outbound
+	c.dispatcher = c.Server.Dispatcher.(*dispatcher.DefaultDispatcher)
 	return nil
 }
 

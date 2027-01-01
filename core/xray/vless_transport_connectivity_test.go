@@ -51,7 +51,7 @@ func TestXrayVLESSTransportsHTTPSAndAccounting(t *testing.T) {
 			if tc.key != "" {
 				stream[tc.key] = json.RawMessage(tc.settings)
 			}
-			raw, err := json.Marshal(map[string]any{"outbounds": []any{map[string]any{"protocol": "vless", "settings": map[string]any{"vnext": []any{map[string]any{"address": host, "port": port, "users": []any{map[string]any{"id": f.users[0].Uuid, "encryption": "none", "flow": tc.flow}}}}}, "streamSettings": stream}}})
+			raw, err := json.Marshal(map[string]any{"outbounds": []any{map[string]any{"protocol": "vless", "settings": map[string]any{"address": host, "port": port, "id": f.users[0].Uuid, "encryption": "none", "flow": tc.flow}, "streamSettings": stream}}})
 			if err != nil {
 				t.Fatal(err)
 			}

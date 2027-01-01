@@ -18,24 +18,18 @@
         "tag": "socks5-warp",
         "protocol": "socks",
         "settings": {
-            "servers": [{
-                "address": "127.0.0.1",
-                "port": 40000
-            }]
+            "address": "127.0.0.1",
+            "port": 40000
         }
     },
     {
         "tag": "socks5-unlock",
         "protocol": "socks",
         "settings": {
-            "servers": [{
-                "address": "socks5.example.invalid",
-                "port": 1080,
-                "users": [{
-                    "user": "USERNAME",
-                    "pass": "PASSWORD"
-                }]
-            }]
+            "address": "socks5.example.invalid",
+            "port": 1080,
+            "user": "USERNAME",
+            "pass": "PASSWORD"
         }
     },
     {

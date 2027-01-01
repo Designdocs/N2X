@@ -103,6 +103,8 @@ func buildInbound(option *conf.Options, nodeInfo *panel.NodeInfo, tag string) (*
 				AcceptProxyProtocol: option.XrayOptions.EnableProxyProtocol,
 			} //Enable proxy protocol
 		}
+	case "xdrive":
+		// The node dials a storage service and accepts nothing itself.
 	default:
 		socketConfig := &coreConf.SocketConfig{
 			AcceptProxyProtocol: option.XrayOptions.EnableProxyProtocol,
@@ -116,6 +118,13 @@ func buildInbound(option *conf.Options, nodeInfo *panel.NodeInfo, tag string) (*
 		if artXWireHandlesTLS(nodeInfo) {
 			break
 		}
+		if network == "xdrive" {
+			// The node is the TLS client of the storage service here, so the
+			// node certificate has no use.
+			in.StreamSetting.Security = "tls"
+			in.StreamSetting.TLSSettings = &coreConf.TLSConfig{}
+			break
+		}
 		tlsConfig, err := buildInboundTLSConfig(option, nodeInfo)
 		if err != nil {
 			return nil, err
@@ -125,6 +134,9 @@ func buildInbound(option *conf.Options, nodeInfo *panel.NodeInfo, tag string) (*
 			in.StreamSetting.TLSSettings = tlsConfig
 		}
 	case panel.Reality:
+		if network == "xdrive" {
+			return nil, errors.New("the xdrive transport does not support REALITY")
+		}
 		// REALITY is a stream-level camouflage, so it is configured the same
 		// way whichever proxy protocol runs on top of it.
 		tlsSettings, realityConfig, ok := nodeInfo.RealityParams()
@@ -394,6 +406,9 @@ func buildV2ray(config *conf.Options, nodeInfo *panel.NodeInfo, inbound *coreCon
 		}
 		inbound.Settings = (*json.RawMessage)(&s)
 	}
+	if v.Network == "xdrive" && v.Flow != "" {
+		return errors.New("the xdrive transport does not support VLESS flow")
+	}
 	return buildStreamSettings(v.Network, v.NetworkSettings, inbound)
 }
 
@@ -422,8 +437,10 @@ func buildStreamSettings(network string, networkSettings json.RawMessage, inboun
 		settings = &inbound.StreamSetting.HTTPUPGRADESettings
 	case "splithttp", "xhttp":
 		settings = &inbound.StreamSetting.SplitHTTPSettings
+	case "xdrive":
+		settings = &inbound.StreamSetting.XDRIVESettings
 	default:
-		return fmt.Errorf("the %q transport is not supported (supported: tcp, ws, grpc, httpupgrade, xhttp)", network)
+		return fmt.Errorf("the %q transport is not supported (supported: tcp, ws, grpc, httpupgrade, xhttp, xdrive)", network)
 	}
 	if len(networkSettings) == 0 {
 		return nil

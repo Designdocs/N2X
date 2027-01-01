@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/Designdocs/N2X/api/panel"
-	"github.com/xtls/xray-core/proxy"
 	"github.com/xtls/xray-core/proxy/artx"
 )
 
@@ -18,11 +17,7 @@ func (c *Xray) artXInbound(tag string) (*artx.Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	getter, ok := inboundHandler.(proxy.GetInbound)
-	if !ok {
-		return nil, errors.New("ArtX inbound does not expose its proxy")
-	}
-	server, ok := getter.GetInbound().(*artx.Server)
+	server, ok := inboundHandler.Proxy.(*artx.Server)
 	if !ok {
 		return nil, errors.New("ArtX inbound proxy has an unexpected type")
 	}

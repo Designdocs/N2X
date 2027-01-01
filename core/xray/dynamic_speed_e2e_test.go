@@ -17,10 +17,9 @@ import (
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/buf"
 	xnet "github.com/xtls/xray-core/common/net"
+	"github.com/xtls/xray-core/common/pipe"
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/common/session"
-	"github.com/xtls/xray-core/transport"
-	"github.com/xtls/xray-core/transport/pipe"
 )
 
 // The same authenticated stream must survive unlimited -> penalized ->
@@ -165,7 +164,7 @@ func TestDynamicSpeedDispatchLinkSharesUploadAndDownloadBudget(t *testing.T) {
 	defer common.Interrupt(downReader)
 	done := make(chan error, 1)
 	go func() {
-		done <- core.dispatcher.DispatchLink(ctx, destination, &transport.Link{Reader: upReader, Writer: downWriter})
+		done <- core.dispatcher.DispatchLink(ctx, destination, &buf.Link{Reader: upReader, Writer: downWriter})
 	}()
 	reader := &buf.BufferedReader{Reader: downReader}
 	echo := func(payload []byte) {

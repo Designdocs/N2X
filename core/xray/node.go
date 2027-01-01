@@ -9,8 +9,6 @@ import (
 	"github.com/Designdocs/N2X/conf"
 	"github.com/Designdocs/N2X/core/xray/app/dispatcher"
 	"github.com/xtls/xray-core/core"
-	"github.com/xtls/xray-core/features/inbound"
-	"github.com/xtls/xray-core/features/outbound"
 )
 
 type DNSConfig struct {
@@ -53,33 +51,11 @@ func (c *Xray) AddNode(tag string, info *panel.NodeInfo, config *conf.Options) e
 }
 
 func (c *Xray) addInbound(config *core.InboundHandlerConfig) error {
-	rawHandler, err := core.CreateObject(c.Server, config)
-	if err != nil {
-		return err
-	}
-	handler, ok := rawHandler.(inbound.Handler)
-	if !ok {
-		return fmt.Errorf("not an InboundHandler: %s", err)
-	}
-	if err := c.ihm.AddHandler(context.Background(), handler); err != nil {
-		return err
-	}
-	return nil
+	return core.AddInboundHandler(c.Server, config)
 }
 
 func (c *Xray) addOutbound(config *core.OutboundHandlerConfig) error {
-	rawHandler, err := core.CreateObject(c.Server, config)
-	if err != nil {
-		return err
-	}
-	handler, ok := rawHandler.(outbound.Handler)
-	if !ok {
-		return fmt.Errorf("not an InboundHandler: %s", err)
-	}
-	if err := c.ohm.AddHandler(context.Background(), handler); err != nil {
-		return err
-	}
-	return nil
+	return core.AddOutboundHandler(c.Server, config)
 }
 
 func (c *Xray) DelNode(tag string) error {

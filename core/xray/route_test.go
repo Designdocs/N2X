@@ -8,7 +8,6 @@ import (
 
 	"github.com/Designdocs/N2X/conf"
 	vCore "github.com/Designdocs/N2X/core"
-	"github.com/xtls/xray-core/features/routing"
 )
 
 func TestCheckRouteChangesKeepsRunningRouter(t *testing.T) {
@@ -50,8 +49,8 @@ func TestCheckRouteChangesKeepsRunningRouter(t *testing.T) {
 	}
 	wantTag := func(c *Xray, tag string) {
 		t.Helper()
-		rules := c.Server.GetFeature(routing.RouterType()).(routing.Router).ListRule()
-		if len(rules) != 1 || rules[0].GetOutboundTag() != tag {
+		rules := c.Server.Router.ListRule()
+		if len(rules) != 1 || rules[0].OutboundTag != tag {
 			t.Fatalf("expected one rule for %q, got %v", tag, rules)
 		}
 	}

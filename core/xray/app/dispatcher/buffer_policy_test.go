@@ -5,30 +5,25 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/xtls/xray-core/app/policy"
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/buf"
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/common/session"
-	"github.com/xtls/xray-core/features/policy"
-	"github.com/xtls/xray-core/transport"
 )
-
-type bufferPolicyManager struct {
-	policy.DefaultManager
-	level uint32
-}
-
-func (p *bufferPolicyManager) ForLevel(level uint32) policy.Session {
-	p.level = level
-	return policy.Session{Buffer: policy.Buffer{PerConnection: 64 * 1024}}
-}
 
 func TestAnyTLSLinksUseTheUserBufferLimit(t *testing.T) {
 	for _, name := range []string{"anytls", "vless"} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				manager := new(bufferPolicyManager)
+				// Only the level of the user has the 64 KiB limit.
+				manager, err := policy.New(t.Context(), &policy.Config{Level: map[uint32]*policy.Policy{
+					7: {Buffer: &policy.Policy_Buffer{Connection: 64 * 1024}},
+				}})
+				if err != nil {
+					t.Fatal(err)
+				}
 				d := &DefaultDispatcher{policy: manager}
 				ctx := session.ContextWithInbound(context.Background(), &session.Inbound{
 					Name: name,
@@ -41,7 +36,7 @@ func TestAnyTLSLinksUseTheUserBufferLimit(t *testing.T) {
 				}
 				defer common.Interrupt(inbound.Reader)
 				defer common.Interrupt(outbound.Reader)
-				for _, direction := range []*transport.Link{
+				for _, direction := range []*buf.Link{
 					{Reader: outbound.Reader, Writer: inbound.Writer},
 					{Reader: inbound.Reader, Writer: outbound.Writer},
 				} {
@@ -80,9 +75,6 @@ func TestAnyTLSLinksUseTheUserBufferLimit(t *testing.T) {
 							t.Fatal(err)
 						}
 					}
-				}
-				if name == "anytls" && manager.level != 7 {
-					t.Fatalf("policy level = %d, want 7", manager.level)
 				}
 			})
 		})

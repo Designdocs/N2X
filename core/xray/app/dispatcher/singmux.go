@@ -10,6 +10,8 @@ import (
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 
+	"github.com/xtls/xray-core/app/policy"
+	"github.com/xtls/xray-core/app/routing"
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/buf"
 	xctx "github.com/xtls/xray-core/common/ctx"
@@ -17,14 +19,11 @@ import (
 	"github.com/xtls/xray-core/common/log"
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/net/cnc"
+	"github.com/xtls/xray-core/common/pipe"
 	udp_proto "github.com/xtls/xray-core/common/protocol/udp"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/common/signal"
 	"github.com/xtls/xray-core/common/task"
-	"github.com/xtls/xray-core/features/policy"
-	"github.com/xtls/xray-core/transport"
-	"github.com/xtls/xray-core/transport/internet/udp"
-	"github.com/xtls/xray-core/transport/pipe"
 )
 
 // SingMuxOptions enables the sing-mux server for one inbound.
@@ -60,7 +59,7 @@ func (d *DefaultDispatcher) singMuxOptions(ctx context.Context) (SingMuxOptions,
 	if inbound == nil || inbound.User == nil {
 		return SingMuxOptions{}, errors.New("sing-mux needs an authenticated inbound")
 	}
-	if _, nested := ctx.Value(singMuxStreamKey{}).(bool); nested {
+	if _, nested := ctx.Value(muxStreamKey{}).(bool); nested {
 		return SingMuxOptions{}, errors.New("nested sing-mux session rejected")
 	}
 	opts, ok := d.singMux.Load(inbound.Tag)
@@ -72,7 +71,7 @@ func (d *DefaultDispatcher) singMuxOptions(ctx context.Context) (SingMuxOptions,
 
 // dispatchSingMux answers Dispatch for the magic destination: the inbound
 // gets one end of a pipe pair and the mux session runs on the other.
-func (d *DefaultDispatcher) dispatchSingMux(ctx context.Context) (*transport.Link, error) {
+func (d *DefaultDispatcher) dispatchSingMux(ctx context.Context) (*buf.Link, error) {
 	opts, err := d.singMuxOptions(ctx)
 	if err != nil {
 		errors.LogWarningInner(ctx, err, "refused sing-mux session")
@@ -81,13 +80,13 @@ func (d *DefaultDispatcher) dispatchSingMux(ctx context.Context) (*transport.Lin
 	pipeOpts := pipe.OptionsFromContext(ctx)
 	uplinkReader, uplinkWriter := pipe.New(pipeOpts...)
 	downlinkReader, downlinkWriter := pipe.New(pipeOpts...)
-	go d.serveSingMux(ctx, opts, &transport.Link{Reader: uplinkReader, Writer: downlinkWriter})
-	return &transport.Link{Reader: downlinkReader, Writer: uplinkWriter}, nil
+	go d.serveSingMux(ctx, opts, &buf.Link{Reader: uplinkReader, Writer: downlinkWriter})
+	return &buf.Link{Reader: downlinkReader, Writer: uplinkWriter}, nil
 }
 
 // dispatchSingMuxLink answers DispatchLink for the magic destination and
 // blocks until the mux session ends, as DispatchLink callers expect.
-func (d *DefaultDispatcher) dispatchSingMuxLink(ctx context.Context, link *transport.Link) error {
+func (d *DefaultDispatcher) dispatchSingMuxLink(ctx context.Context, link *buf.Link) error {
 	opts, err := d.singMuxOptions(ctx)
 	if err != nil {
 		errors.LogWarningInner(ctx, err, "refused sing-mux session")
@@ -102,7 +101,7 @@ func (d *DefaultDispatcher) dispatchSingMuxLink(ctx context.Context, link *trans
 // serveSingMux runs one sing-mux session. The outer connection is neither
 // counted nor limited here: every stream inside it is dispatched on its own
 // and goes through getLink like a direct connection would.
-func (d *DefaultDispatcher) serveSingMux(ctx context.Context, opts SingMuxOptions, link *transport.Link) {
+func (d *DefaultDispatcher) serveSingMux(ctx context.Context, opts SingMuxOptions, link *buf.Link) {
 	conn := cnc.NewConnection(cnc.ConnectionInputMulti(link.Writer), cnc.ConnectionOutputMulti(link.Reader))
 	defer conn.Close()
 	service, err := mux.NewService(mux.ServiceOptions{
@@ -122,10 +121,8 @@ func (d *DefaultDispatcher) serveSingMux(ctx context.Context, opts SingMuxOption
 	service.NewConnectionEx(ctx, conn, source, mux.Destination, nil)
 }
 
-type singMuxStreamKey struct{}
-
 // newSingMuxStreamContext gives each stream its own session: Dispatch writes
-// the routing target into the last outbound, sniffing results into the
+// the routing target into the outbound, sniffing results into the
 // content and splice eligibility into the inbound, so streams sharing the
 // tunnel's would overwrite each other from their own goroutines.
 func newSingMuxStreamContext(ctx context.Context, _ stdnet.Conn) context.Context {
@@ -142,9 +139,9 @@ func newSingMuxStreamContext(ctx context.Context, _ stdnet.Conn) context.Context
 	if parent := session.ContentFromContext(ctx); parent != nil {
 		content.SniffingRequest = parent.SniffingRequest
 	}
-	ctx = session.ContextWithOutbounds(ctx, []*session.Outbound{{}})
+	ctx = session.ContextWithOutbound(ctx, new(session.Outbound))
 	ctx = session.ContextWithContent(ctx, content)
-	ctx = context.WithValue(ctx, singMuxStreamKey{}, true)
+	ctx = context.WithValue(ctx, muxStreamKey{}, true)
 	return xctx.ContextWithID(ctx, session.NewID())
 }
 
@@ -227,7 +224,7 @@ func (d *DefaultDispatcher) relaySingMuxPackets(ctx context.Context, conn N.Pack
 	defer cancel()
 	timer := signal.CancelAfterInactivity(ctx, cancel, sessionPolicy.Timeouts.ConnectionIdle)
 
-	udpServer := udp.NewDispatcher(d, func(ctx context.Context, packet *udp_proto.Packet) {
+	udpServer := routing.NewUDPDispatcher(d, func(ctx context.Context, packet *udp_proto.Packet) {
 		if err := writeSingMuxPacket(conn, packet); err != nil {
 			errors.LogInfoInner(ctx, err, "failed to write sing-mux packet")
 			cancel()
@@ -235,7 +232,7 @@ func (d *DefaultDispatcher) relaySingMuxPackets(ctx context.Context, conn N.Pack
 		}
 		timer.Update()
 	})
-	defer udpServer.RemoveRay()
+	defer udpServer.Close()
 	// ReadPacket does not watch ctx; closing the stream is what unblocks it
 	// once the inactivity timer fires or a write fails.
 	go func() {

@@ -229,9 +229,7 @@ func dialXrayRealityClient(t *testing.T, ctx context.Context, address, target, p
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings, err := json.Marshal(map[string]any{"vnext": []any{map[string]any{
-		"address": host, "port": port, "users": []any{map[string]any{"id": singMuxTestPassword, "encryption": "none", "flow": flow}},
-	}}})
+	settings, err := json.Marshal(map[string]any{"address": host, "port": port, "id": singMuxTestPassword, "encryption": "none", "flow": flow})
 	if err != nil {
 		t.Fatal(err)
 	}

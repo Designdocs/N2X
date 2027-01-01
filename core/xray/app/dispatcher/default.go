@@ -13,23 +13,20 @@ import (
 	"github.com/Designdocs/N2X/common/rate"
 	"github.com/Designdocs/N2X/limiter"
 
-	"github.com/xtls/xray-core/app/dispatcher"
+	dns "github.com/xtls/xray-core/app/dns/types"
+	"github.com/xtls/xray-core/app/outbound"
+	"github.com/xtls/xray-core/app/policy"
+	"github.com/xtls/xray-core/app/router"
+	"github.com/xtls/xray-core/app/stats"
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/buf"
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/log"
 	"github.com/xtls/xray-core/common/net"
+	"github.com/xtls/xray-core/common/pipe"
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/core"
-	"github.com/xtls/xray-core/features/dns"
-	"github.com/xtls/xray-core/features/outbound"
-	"github.com/xtls/xray-core/features/policy"
-	"github.com/xtls/xray-core/features/routing"
-	routing_session "github.com/xtls/xray-core/features/routing/session"
-	"github.com/xtls/xray-core/features/stats"
-	"github.com/xtls/xray-core/transport"
-	"github.com/xtls/xray-core/transport/pipe"
 )
 
 var errSniffingTimeout = errors.New("timeout on sniffing")
@@ -50,6 +47,23 @@ type cachedReader struct {
 	sync.Mutex
 	reader buf.TimeoutReader
 	cache  buf.MultiBuffer
+}
+
+// nativeReader is a reader with its own timeout and interruption, such as an
+// XUDP flow of the VLESS Mux server.
+type nativeReader interface {
+	buf.TimeoutReader
+	common.Interruptible
+	SetUplinkCounter(stats.Counter)
+}
+
+func timeoutReader(reader buf.Reader) buf.TimeoutReader {
+	if native, ok := reader.(nativeReader); ok {
+		// CounterReader accounts for this traffic.
+		native.SetUplinkCounter(nil)
+		return native
+	}
+	return &buf.TimeoutWrapperReader{Reader: reader}
 }
 
 func (r *cachedReader) Cache(b *buf.Buffer, deadline time.Duration) error {
@@ -106,63 +120,30 @@ func (r *cachedReader) Interrupt() {
 		r.cache = buf.ReleaseMulti(r.cache)
 	}
 	r.Unlock()
-	if p, ok := r.reader.(*pipe.Reader); ok {
-		p.Interrupt()
-	}
+	common.Interrupt(r.reader)
 }
+
+var _ core.Dispatcher = (*DefaultDispatcher)(nil)
 
 // DefaultDispatcher is a default implementation of Dispatcher.
 type DefaultDispatcher struct {
 	ohm          outbound.Manager
-	router       routing.Router
-	policy       policy.Manager
-	stats        stats.Manager
+	router       *router.Router
+	policy       *policy.Instance
+	stats        *stats.Instance
 	fdns         dns.FakeDNSEngine
 	Counter      sync.Map
 	LinkManagers sync.Map // map[string]*LinkManager
 	singMux      sync.Map // map[inbound tag]SingMuxOptions
 }
 
-type outboundManagerKey struct{}
-
-// WithOutboundManager provides the manager that the Xray instance should
-// register before resolving its dispatcher, router and dialer dependencies.
-func WithOutboundManager(ctx context.Context, manager outbound.Manager) context.Context {
-	return context.WithValue(ctx, outboundManagerKey{}, manager)
-}
-
-func init() {
-	common.Must(common.RegisterConfig((*Config)(nil), func(ctx context.Context, config interface{}) (interface{}, error) {
-		if manager, ok := ctx.Value(outboundManagerKey{}).(outbound.Manager); ok {
-			if err := core.MustFromContext(ctx).AddFeature(manager); err != nil {
-				return nil, err
-			}
-		}
-		d := new(DefaultDispatcher)
-		if err := core.RequireFeatures(ctx, func(om outbound.Manager, router routing.Router, pm policy.Manager, sm stats.Manager, dc dns.Client) error {
-			core.OptionalFeatures(ctx, func(fdns dns.FakeDNSEngine) {
-				d.fdns = fdns
-			})
-			return d.Init(config.(*Config), om, router, pm, sm)
-		}); err != nil {
-			return nil, err
-		}
-		return d, nil
-	}))
-}
-
-// Init initializes DefaultDispatcher.
-func (d *DefaultDispatcher) Init(config *Config, om outbound.Manager, router routing.Router, pm policy.Manager, sm stats.Manager) error {
+// Init implements core.Dispatcher.
+func (d *DefaultDispatcher) Init(om outbound.Manager, router *router.Router, pm *policy.Instance, sm *stats.Instance, fakeDNS dns.FakeDNSEngine) {
 	d.ohm = om
 	d.router = router
 	d.policy = pm
 	d.stats = sm
-	return nil
-}
-
-// Type implements common.HasType.
-func (*DefaultDispatcher) Type() interface{} {
-	return routing.DispatcherType()
+	d.fdns = fakeDNS
 }
 
 // Start implements common.Runnable.
@@ -173,7 +154,15 @@ func (*DefaultDispatcher) Start() error {
 // Close implements common.Closable.
 func (*DefaultDispatcher) Close() error { return nil }
 
-func (d *DefaultDispatcher) getLink(ctx context.Context, network net.Network) (*transport.Link, *transport.Link, *limiter.Limiter, error) {
+// disableSplice only writes when needed: the streams of a Mux session share
+// one inbound that already rules splicing out.
+func disableSplice(inbound *session.Inbound) {
+	if inbound.CanSpliceCopy != 3 {
+		inbound.CanSpliceCopy = 3
+	}
+}
+
+func (d *DefaultDispatcher) getLink(ctx context.Context, network net.Network) (*buf.Link, *buf.Link, *limiter.Limiter, error) {
 	sessionInbound := session.InboundFromContext(ctx)
 	if sessionInbound != nil && sessionInbound.Name == "anytls" {
 		// Native AnyTLS does not attach its user buffer policy to the dispatch context.
@@ -183,12 +172,12 @@ func (d *DefaultDispatcher) getLink(ctx context.Context, network net.Network) (*
 	uplinkReader, uplinkWriter := pipe.New(opt...)
 	downlinkReader, downlinkWriter := pipe.New(opt...)
 
-	inboundLink := &transport.Link{
+	inboundLink := &buf.Link{
 		Reader: downlinkReader,
 		Writer: uplinkWriter,
 	}
 
-	outboundLink := &transport.Link{
+	outboundLink := &buf.Link{
 		Reader: uplinkReader,
 		Writer: downlinkWriter,
 	}
@@ -241,7 +230,7 @@ func (d *DefaultDispatcher) getLink(ctx context.Context, network net.Network) (*
 		lm.AddLink(managedWriter, outboundLink.Reader)
 		outboundLink.Writer = managedWriter
 		if w != nil {
-			sessionInbound.CanSpliceCopy = 3
+			disableSplice(sessionInbound)
 			inboundLink.Writer = rate.NewRateLimitWriter(inboundLink.Writer, w, ctx)
 			outboundLink.Writer = rate.NewRateLimitWriter(outboundLink.Writer, w, ctx)
 		}
@@ -249,11 +238,11 @@ func (d *DefaultDispatcher) getLink(ctx context.Context, network net.Network) (*
 		ts := d.trafficCounterFor(sessionInbound.Tag).GetCounter(user.Email)
 		upcounter := &counter.XrayTrafficCounter{V: &ts.UpCounter, Domain: domain}
 		downcounter := &counter.XrayTrafficCounter{V: &ts.DownCounter, Domain: domain}
-		inboundLink.Writer = &dispatcher.SizeStatWriter{
+		inboundLink.Writer = &buf.SizeStatWriter{
 			Counter: upcounter,
 			Writer:  inboundLink.Writer,
 		}
-		outboundLink.Writer = &dispatcher.SizeStatWriter{
+		outboundLink.Writer = &buf.SizeStatWriter{
 			Counter: downcounter,
 			Writer:  outboundLink.Writer,
 		}
@@ -297,19 +286,21 @@ func (d *DefaultDispatcher) shouldOverride(ctx context.Context, result SniffResu
 }
 
 // Dispatch implements routing.Dispatcher.
-func (d *DefaultDispatcher) Dispatch(ctx context.Context, destination net.Destination) (*transport.Link, error) {
+func (d *DefaultDispatcher) Dispatch(ctx context.Context, destination net.Destination) (*buf.Link, error) {
 	if !destination.IsValid() {
 		panic("Dispatcher: Invalid destination.")
 	}
 	if isSingMuxDestination(destination) {
 		return d.dispatchSingMux(ctx)
 	}
-	outbounds := session.OutboundsFromContext(ctx)
-	if len(outbounds) == 0 {
-		outbounds = []*session.Outbound{{}}
-		ctx = session.ContextWithOutbounds(ctx, outbounds)
+	if servesMuxCool(ctx, destination) {
+		return d.dispatchMuxCool(ctx), nil
 	}
-	ob := outbounds[len(outbounds)-1]
+	ob := session.OutboundFromContext(ctx)
+	if ob == nil {
+		ob = new(session.Outbound)
+		ctx = session.ContextWithOutbound(ctx, ob)
+	}
 	ctx = domainContext(ctx)
 	ob.OriginalTarget = destination
 	ob.Target = destination
@@ -331,7 +322,7 @@ func (d *DefaultDispatcher) Dispatch(ctx context.Context, destination net.Destin
 				reader: outbound.Reader.(*pipe.Reader),
 			}
 			outbound.Reader = cReader
-			result, err := sniffer(ctx, cReader, sniffingRequest.MetadataOnly, destination.Network)
+			result, err := d.sniff(ctx, cReader, sniffingRequest.MetadataOnly, destination.Network)
 			if err == nil {
 				content.Protocol = result.Protocol()
 			}
@@ -360,19 +351,22 @@ func (d *DefaultDispatcher) Dispatch(ctx context.Context, destination net.Destin
 }
 
 // DispatchLink implements routing.Dispatcher.
-func (d *DefaultDispatcher) DispatchLink(ctx context.Context, destination net.Destination, outbound *transport.Link) error {
+func (d *DefaultDispatcher) DispatchLink(ctx context.Context, destination net.Destination, outbound *buf.Link) error {
 	if !destination.IsValid() {
 		return errors.New("Dispatcher: Invalid destination.")
 	}
 	if isSingMuxDestination(destination) {
 		return d.dispatchSingMuxLink(ctx, outbound)
 	}
-	outbounds := session.OutboundsFromContext(ctx)
-	if len(outbounds) == 0 {
-		outbounds = []*session.Outbound{{}}
-		ctx = session.ContextWithOutbounds(ctx, outbounds)
+	if servesMuxCool(ctx, destination) {
+		d.serveMuxCool(ctx, outbound)
+		return nil
 	}
-	ob := outbounds[len(outbounds)-1]
+	ob := session.OutboundFromContext(ctx)
+	if ob == nil {
+		ob = new(session.Outbound)
+		ctx = session.ContextWithOutbound(ctx, ob)
+	}
 	ctx = domainContext(ctx)
 	ob.OriginalTarget = destination
 	ob.Target = destination
@@ -425,25 +419,28 @@ func (d *DefaultDispatcher) DispatchLink(ctx context.Context, destination net.De
 		managedWriter.trackOnline(ctx, limit, user.Email, sessionInbound.Source.Address.IP().String())
 		outbound.Writer = managedWriter
 		if w != nil {
-			sessionInbound.CanSpliceCopy = 3
+			disableSplice(sessionInbound)
 			outbound.Writer = rate.NewRateLimitWriter(outbound.Writer, w, ctx)
 		}
 		domain, _ := ctx.Value(domainCounterKey{}).(*counter.DomainCounter)
 		ts := d.trafficCounterFor(sessionInbound.Tag).GetCounter(user.Email)
 		downcounter := &counter.XrayTrafficCounter{V: &ts.DownCounter, Domain: domain}
 		outbound.Reader = &CounterReader{
-			Reader:  &buf.TimeoutWrapperReader{Reader: outbound.Reader},
+			Reader:  timeoutReader(outbound.Reader),
 			Counter: &ts.UpCounter, Domain: domain,
 			Limiter: w,
 			Context: ctx,
 		}
 		lm.AddLink(managedWriter, outbound.Reader)
-		outbound.Writer = &dispatcher.SizeStatWriter{
+		outbound.Writer = &buf.SizeStatWriter{
 			Counter: downcounter,
 			Writer:  outbound.Writer,
 		}
 	}
 
+	if _, ok := outbound.Reader.(buf.TimeoutReader); !ok {
+		outbound.Reader = timeoutReader(outbound.Reader)
+	}
 	sniffingRequest := content.SniffingRequest
 	if !sniffingRequest.Enabled {
 		d.routedDispatch(ctx, outbound, destination, limit, "")
@@ -452,7 +449,7 @@ func (d *DefaultDispatcher) DispatchLink(ctx context.Context, destination net.De
 			reader: outbound.Reader.(buf.TimeoutReader),
 		}
 		outbound.Reader = cReader
-		result, err := sniffer(ctx, cReader, sniffingRequest.MetadataOnly, destination.Network)
+		result, err := d.sniff(ctx, cReader, sniffingRequest.MetadataOnly, destination.Network)
 		if err == nil {
 			content.Protocol = result.Protocol()
 		}
@@ -480,11 +477,11 @@ func (d *DefaultDispatcher) DispatchLink(ctx context.Context, destination net.De
 	return nil
 }
 
-func sniffer(ctx context.Context, cReader *cachedReader, metadataOnly bool, network net.Network) (SniffResult, error) {
+func (d *DefaultDispatcher) sniff(ctx context.Context, cReader *cachedReader, metadataOnly bool, network net.Network) (SniffResult, error) {
 	payload := buf.NewWithSize(32767)
 	defer payload.Release()
 
-	sniffer := NewSniffer(ctx)
+	sniffer := NewSniffer(d.fdns)
 
 	metaresult, metadataErr := sniffer.SniffMetadata(ctx)
 
@@ -536,9 +533,8 @@ func sniffer(ctx context.Context, cReader *cachedReader, metadataOnly bool, netw
 	return contentResult, contentErr
 }
 
-func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *transport.Link, destination net.Destination, l *limiter.Limiter, protocol string) {
-	outbounds := session.OutboundsFromContext(ctx)
-	ob := outbounds[len(outbounds)-1]
+func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *buf.Link, destination net.Destination, l *limiter.Limiter, protocol string) {
+	ob := session.OutboundFromContext(ctx)
 
 	sessionInbound := session.InboundFromContext(ctx)
 	if sessionInbound.User != nil {
@@ -581,8 +577,8 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *transport.
 
 	var handler outbound.Handler
 
-	routingLink := routing_session.AsRoutingContext(ctx)
-	inTag := routingLink.GetInboundTag()
+	routingLink := router.ContextFromSession(ctx)
+	inTag := routingLink.InboundTag
 	isPickRoute := 0
 	if forcedOutboundTag := session.GetForcedOutboundTagFromContext(ctx); forcedOutboundTag != "" {
 		ctx = session.SetForcedOutboundTagToContext(ctx, "")
@@ -598,13 +594,13 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *transport.
 		}
 	} else if d.router != nil {
 		if route, err := d.router.PickRoute(routingLink); err == nil {
-			outTag := route.GetOutboundTag()
+			outTag := route.OutboundTag
 			if h := d.ohm.GetHandler(outTag); h != nil {
 				isPickRoute = 2
-				if route.GetRuleTag() == "" {
+				if route.RuleTag == "" {
 					errors.LogInfo(ctx, "taking detour [", outTag, "] for [", destination, "]")
 				} else {
-					errors.LogInfo(ctx, "Hit route rule: [", route.GetRuleTag(), "] so taking detour [", outTag, "] for [", destination, "]")
+					errors.LogInfo(ctx, "Hit route rule: [", route.RuleTag, "] so taking detour [", outTag, "] for [", destination, "]")
 				}
 				handler = h
 			} else {
@@ -614,6 +610,9 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *transport.
 				return // DO NOT CHANGE: the traffic shouldn't be processed by default outbound if the specified outbound tag doesn't exist (yet), e.g., VLESS Reverse Proxy
 			}
 		} else {
+			if err != common.ErrNoClue {
+				errors.LogErrorInner(ctx, err, "failed to pick route for ", destination)
+			}
 			errors.LogInfo(ctx, "default route for ", destination)
 		}
 	}

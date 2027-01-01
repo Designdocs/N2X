@@ -5,14 +5,15 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"net"
 	"strings"
 
 	"github.com/Designdocs/N2X/common/jsonutil"
 	"github.com/Designdocs/N2X/conf"
+	"github.com/xtls/xray-core/app/outbound"
+	xoutbound "github.com/xtls/xray-core/app/proxyman/outbound"
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/core"
-	"github.com/xtls/xray-core/features/outbound"
-	"github.com/xtls/xray-core/features/routing"
 	coreConf "github.com/xtls/xray-core/infra/conf"
 	"github.com/xtls/xray-core/proxy/http"
 	"github.com/xtls/xray-core/proxy/socks"
@@ -45,8 +46,12 @@ func readOutboundDefinitions(c *conf.XrayConfig) (definitions []outboundDefiniti
 		if entry.Kind() != '{' {
 			return nil, fmt.Errorf("outbound[%d] must be an object", i)
 		}
+		current, err := upgradeOutbound(entry)
+		if err != nil {
+			return nil, fmt.Errorf("outbound[%d]: %w", i, err)
+		}
 		var raw coreConf.OutboundDetourConfig
-		if err := json.Unmarshal(entry, &raw); err != nil {
+		if err := json.Unmarshal(current, &raw); err != nil {
 			return nil, fmt.Errorf("outbound[%d]: %w", i, err)
 		}
 		built, err := raw.Build()
@@ -67,9 +72,6 @@ func readOutboundDefinitions(c *conf.XrayConfig) (definitions []outboundDefiniti
 }
 
 func supportsOutboundDrain(raw *coreConf.OutboundDetourConfig) bool {
-	if raw.MuxSettings != nil && raw.MuxSettings.Enabled {
-		return false
-	}
 	if stream := raw.StreamSetting; stream != nil && stream.Network != nil {
 		network := strings.ToLower(string(*stream.Network))
 		if network != "tcp" && network != "raw" {
@@ -104,7 +106,7 @@ func checkOutboundEndpoint(config *core.OutboundHandlerConfig) error {
 	}
 	address := server.GetAddress()
 	ipLen := len(address.GetIp())
-	if server.GetPort() == 0 || (address.GetDomain() == "" && ipLen != 4 && ipLen != 16) {
+	if server.GetPort() == 0 || (address.GetDomain() == "" && (ipLen != 4 && ipLen != 16 || net.IP(address.GetIp()).IsUnspecified())) {
 		return fmt.Errorf("proxy server needs a valid address and nonzero port")
 	}
 	return nil
@@ -119,15 +121,7 @@ func outboundFactory(server *core.Instance) createOutbound {
 				err = fmt.Errorf("invalid outbound settings: %v", recovered)
 			}
 		}()
-		obj, err := core.CreateObject(server, config)
-		if err != nil {
-			return nil, err
-		}
-		handler, ok := obj.(outbound.Handler)
-		if !ok {
-			return nil, fmt.Errorf("unexpected Xray outbound type %T", obj)
-		}
-		return handler, nil
+		return xoutbound.NewHandler(server.Ctx, config, server.Policy, server.Stats, core.NewOutboundProxy)
 	}
 }
 
@@ -266,15 +260,14 @@ func (c *Xray) PrepareOutbounds(config *conf.XrayConfig) (func(bool), error) {
 	if err != nil {
 		return nil, err
 	}
-	manager, ok := c.Server.GetFeature(outbound.ManagerType()).(*outboundManager)
+	manager, ok := c.Server.Outbound.(*outboundManager)
 	if !ok {
 		return nil, fmt.Errorf("live outbound manager is unavailable")
 	}
 	return manager.prepare(definitions, outboundFactory(c.Server), true, func(removed map[string]struct{}) error {
-		router := c.Server.GetFeature(routing.RouterType()).(routing.Router)
-		for _, rule := range router.ListRule() {
-			if _, gone := removed[rule.GetOutboundTag()]; gone {
-				return fmt.Errorf("outbound %q is still referenced by the running routes", rule.GetOutboundTag())
+		for _, rule := range c.Server.Router.ListRule() {
+			if _, gone := removed[rule.OutboundTag]; gone {
+				return fmt.Errorf("outbound %q is still referenced by the running routes", rule.OutboundTag)
 			}
 		}
 		return nil
@@ -289,7 +282,7 @@ func (c *Xray) CheckOutbounds(config *conf.XrayConfig) error {
 	if err != nil {
 		return err
 	}
-	manager, ok := c.Server.GetFeature(outbound.ManagerType()).(*outboundManager)
+	manager, ok := c.Server.Outbound.(*outboundManager)
 	if !ok {
 		manager, err = newOutboundManager(context.Background())
 		if err != nil {

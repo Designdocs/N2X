@@ -19,10 +19,12 @@ import (
 	"github.com/sagernet/sing-box/common/sniff"
 	sbufio "github.com/sagernet/sing/common/bufio"
 	xnet "github.com/xtls/xray-core/common/net"
-	"github.com/xtls/xray-core/transport/internet/finalmask"
+	"github.com/xtls/xray-core/transport/internet"
 )
 
 const handshakeTimeout = 5 * time.Second
+
+var _ internet.TCPMask = (*Config)(nil)
 
 // Xray calls Listen for listener-level masks. Classification must happen
 // concurrently so an incomplete ClientHello cannot block other accepts.
@@ -34,11 +36,11 @@ func (c *Config) Listen(inner net.Listener) (net.Listener, error) {
 	return l, nil
 }
 
-func (*Config) WrapConnServer(net.Conn) (net.Conn, error) {
+func (*Config) WrapConnServer(context.Context, net.Conn) (net.Conn, error) {
 	return nil, errors.New("RealityWebsite requires a TCP listener")
 }
 
-func (*Config) WrapConnClient(net.Conn, *xnet.Destination, *finalmask.Dialer) (net.Conn, error) {
+func (*Config) WrapConnClient(context.Context, net.Conn, *xnet.Destination, *internet.MaskDialer) (net.Conn, error) {
 	return nil, errors.New("RealityWebsite is inbound only")
 }
 
@@ -192,7 +194,6 @@ func (c *replayConn) CloseWrite() error {
 	return conn.Close()
 }
 
-func (*replayConn) TcpMaskConn()        {}
 func (c *replayConn) RawConn() net.Conn { return c.Conn }
 func (c *replayConn) Splice() bool {
 	c.mu.Lock()

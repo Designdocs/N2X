@@ -6,7 +6,6 @@ import (
 
 	"github.com/Designdocs/N2X/conf"
 	"github.com/xtls/xray-core/app/router"
-	"github.com/xtls/xray-core/core"
 	coreConf "github.com/xtls/xray-core/infra/conf"
 )
 
@@ -42,11 +41,10 @@ func (c *Xray) CheckRouteConfig(config *conf.XrayConfig) (err error) {
 	if err != nil {
 		return err
 	}
-	candidate, err := core.CreateObject(c.Server, next)
-	if err != nil {
+	staged := new(router.Router)
+	if err := staged.Init(c.Server.Ctx, next, c.Server.DNS, c.Server.Outbound, c.Server.Observatory); err != nil {
 		return err
 	}
-	staged := candidate.(*router.Router)
 	startErr := staged.Start()
 	closeErr := staged.Close()
 	if startErr != nil {

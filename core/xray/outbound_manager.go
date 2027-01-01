@@ -9,12 +9,11 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/xtls/xray-core/app/outbound"
 	"github.com/xtls/xray-core/app/proxyman"
 	xoutbound "github.com/xtls/xray-core/app/proxyman/outbound"
 	"github.com/xtls/xray-core/common"
-	"github.com/xtls/xray-core/features/outbound"
-	"github.com/xtls/xray-core/proxy"
-	"github.com/xtls/xray-core/transport"
+	"github.com/xtls/xray-core/common/buf"
 )
 
 // The upstream manager continues to own outbounds added by panel nodes.
@@ -49,8 +48,6 @@ func newOutboundManager(ctx context.Context) (*outboundManager, error) {
 	m.publish(nil)
 	return m, nil
 }
-
-func (*outboundManager) Type() any { return outbound.ManagerType() }
 
 func (m *outboundManager) GetHandler(tag string) outbound.Handler { return m.view.Load().byTag[tag] }
 func (m *outboundManager) GetDefaultHandler() outbound.Handler    { return m.view.Load().defaultHandler }
@@ -99,6 +96,15 @@ func (m *outboundManager) RemoveHandler(ctx context.Context, tag string) error {
 	}
 	m.publish(m.custom)
 	return nil
+}
+
+// RemoveHandlerIfCurrent implements runtime.OutboundManager. Only dynamic
+// outbounds, such as VLESS reverse portals, are removed this way.
+func (m *outboundManager) RemoveHandlerIfCurrent(handler outbound.Handler) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.dynamic.RemoveHandlerIfCurrent(handler)
+	m.publish(m.custom)
 }
 
 func (m *outboundManager) Start() error {
@@ -171,15 +177,8 @@ const outboundRetired = 1 << 62
 // lookup preceded the swap and the former first outbound was removed.
 type defaultOutbound struct{ *outboundGeneration }
 
-func (g defaultOutbound) Dispatch(ctx context.Context, link *transport.Link) {
+func (g defaultOutbound) Dispatch(ctx context.Context, link *buf.Link) {
 	g.dispatch(ctx, link, true)
-}
-
-func (g *outboundGeneration) GetOutbound() proxy.Outbound {
-	if handler, ok := g.Handler.(proxy.GetOutbound); ok {
-		return handler.GetOutbound()
-	}
-	return nil
 }
 
 func (g *outboundGeneration) acquire() bool {
@@ -190,11 +189,11 @@ func (g *outboundGeneration) acquire() bool {
 	return false
 }
 
-func (g *outboundGeneration) Dispatch(ctx context.Context, link *transport.Link) {
+func (g *outboundGeneration) Dispatch(ctx context.Context, link *buf.Link) {
 	g.dispatch(ctx, link, false)
 }
 
-func (g *outboundGeneration) dispatch(ctx context.Context, link *transport.Link, useDefault bool) {
+func (g *outboundGeneration) dispatch(ctx context.Context, link *buf.Link, useDefault bool) {
 	for {
 		if g.acquire() {
 			g.dispatchHeld(ctx, link)
@@ -223,7 +222,7 @@ func (g *outboundGeneration) dispatch(ctx context.Context, link *transport.Link,
 	}
 }
 
-func (g *outboundGeneration) dispatchHeld(ctx context.Context, link *transport.Link) {
+func (g *outboundGeneration) dispatchHeld(ctx context.Context, link *buf.Link) {
 	defer g.release()
 	g.Handler.Dispatch(ctx, link)
 }

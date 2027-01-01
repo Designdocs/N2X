@@ -18,11 +18,7 @@ func (c *Xray) GetUserManager(tag string) (proxy.UserManager, error) {
 	if err != nil {
 		return nil, fmt.Errorf("no such inbound tag: %s", err)
 	}
-	inboundInstance, ok := handler.(proxy.GetInbound)
-	if !ok {
-		return nil, fmt.Errorf("handler %s is not implement proxy.GetInbound", tag)
-	}
-	userManager, ok := inboundInstance.GetInbound().(proxy.UserManager)
+	userManager, ok := handler.Proxy.(proxy.UserManager)
 	if !ok {
 		return nil, fmt.Errorf("handler %s is not implement proxy.UserManager", tag)
 	}

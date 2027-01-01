@@ -9,3 +9,5 @@
 [在线 IP 异常取证、修复与切换观察](docs/online-device-investigation.md)
 
 [Xray 节点的 REALITY 回落限速](docs/reality-fallback-limits.md)
+
+[Xray-core v26.12.31 升级说明与新能力](docs/xray-26.12.31.md)

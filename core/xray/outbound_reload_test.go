@@ -16,13 +16,13 @@ import (
 
 	"github.com/Designdocs/N2X/conf"
 	vCore "github.com/Designdocs/N2X/core"
+	"github.com/xtls/xray-core/app/outbound"
+	"github.com/xtls/xray-core/common/buf"
 	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/serial"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/core"
-	"github.com/xtls/xray-core/features/outbound"
-	"github.com/xtls/xray-core/proxy/blackhole"
-	"github.com/xtls/xray-core/transport"
+	"github.com/xtls/xray-core/proxy/freedom"
 	"github.com/xtls/xray-core/transport/internet"
 )
 
@@ -244,7 +244,7 @@ func (h *testDrainHandler) Close() error {
 }
 func (*testDrainHandler) SenderSettings() *serial.TypedMessage { return nil }
 func (*testDrainHandler) ProxySettings() *serial.TypedMessage  { return nil }
-func (h *testDrainHandler) Dispatch(context.Context, *transport.Link) {
+func (h *testDrainHandler) Dispatch(context.Context, *buf.Link) {
 	if h.entered != nil {
 		h.entered <- struct{}{}
 		<-h.resume
@@ -262,7 +262,7 @@ func TestOutboundGenerationClosesAfterLastConnection(t *testing.T) {
 	next := &testDrainHandler{tag: old.tag}
 	publish := func(key string, handler outbound.Handler) {
 		t.Helper()
-		config := &core.OutboundHandlerConfig{Tag: handler.Tag(), ProxySettings: serial.ToTypedMessage(&blackhole.Config{})}
+		config := &core.OutboundHandlerConfig{Tag: handler.Tag(), ProxySettings: serial.ToTypedMessage(&freedom.Config{})}
 		def := outboundDefinition{key: key, config: config, live: true}
 		finish, err := manager.prepare([]outboundDefinition{def}, func(*core.OutboundHandlerConfig) (outbound.Handler, error) {
 			return handler, nil
@@ -276,7 +276,7 @@ func TestOutboundGenerationClosesAfterLastConnection(t *testing.T) {
 	previous := manager.GetHandler(old.tag)
 	var active sync.WaitGroup
 	for range 2 {
-		active.Go(func() { previous.Dispatch(ctx, &transport.Link{}) })
+		active.Go(func() { previous.Dispatch(ctx, &buf.Link{}) })
 		<-old.entered
 	}
 	publish("new", next)
@@ -284,7 +284,7 @@ func TestOutboundGenerationClosesAfterLastConnection(t *testing.T) {
 		t.Fatal("closed the old outbound while it was in use")
 	}
 	// Even a lookup that raced with publication cannot enter the retired handler.
-	previous.Dispatch(ctx, &transport.Link{})
+	previous.Dispatch(ctx, &buf.Link{})
 	old.resume <- struct{}{}
 	old.resume <- struct{}{}
 	active.Wait()
@@ -312,7 +312,7 @@ func BenchmarkOutboundLookupAndDispatch(b *testing.B) {
 		b.Run(item.name, func(b *testing.B) {
 			b.ReportAllocs()
 			b.RunParallel(func(pb *testing.PB) {
-				link := new(transport.Link)
+				link := new(buf.Link)
 				for pb.Next() {
 					item.manager.GetHandler(h.tag).Dispatch(ctx, link)
 				}

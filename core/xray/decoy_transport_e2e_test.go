@@ -21,8 +21,6 @@ import (
 	"github.com/xtls/xray-core/core"
 	coreConf "github.com/xtls/xray-core/infra/conf"
 	"github.com/xtls/xray-core/transport/internet/decoyfallback"
-
-	_ "github.com/Designdocs/N2X/core/xray/distro/all"
 )
 
 // freeLoopbackPort reserves a port and releases it. The companion web service
@@ -84,9 +82,9 @@ func startXrayWithInbound(t *testing.T, inbound *core.InboundHandlerConfig) {
 		t.Fatalf("build the outbound: %v", err)
 	}
 
-	server, err := core.New(&core.Config{
+	ctx := core.WithExtensions(context.Background(), core.Extensions{Dispatcher: new(dispatcher.DefaultDispatcher)})
+	server, err := core.NewWithContext(ctx, &core.Config{
 		App: []*serial.TypedMessage{
-			serial.ToTypedMessage(&dispatcher.Config{}),
 			serial.ToTypedMessage(&proxyman.InboundConfig{}),
 			serial.ToTypedMessage(&proxyman.OutboundConfig{}),
 		},
@@ -94,7 +92,7 @@ func startXrayWithInbound(t *testing.T, inbound *core.InboundHandlerConfig) {
 		Outbound: []*core.OutboundHandlerConfig{outbound},
 	})
 	if err != nil {
-		t.Fatalf("core.New() error = %v", err)
+		t.Fatalf("core.NewWithContext() error = %v", err)
 	}
 	if err := server.Start(); err != nil {
 		t.Fatalf("server.Start() error = %v", err)

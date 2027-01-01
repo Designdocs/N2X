@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Designdocs/N2X/conf"
 	coreConf "github.com/xtls/xray-core/infra/conf"
 )
 
@@ -29,14 +30,8 @@ func TestExampleSOCKS5UnlockTemplate(t *testing.T) {
 			t.Fatalf("missing %s", expected)
 		}
 	}
-	var outbounds []coreConf.OutboundDetourConfig
-	if err := json.Unmarshal(outboundData, &outbounds); err != nil {
+	if _, err := readOutboundDefinitions(&conf.XrayConfig{OutboundConfigPath: filepath.Join(exampleDir, "custom_outbound.json")}); err != nil {
 		t.Fatal(err)
-	}
-	for i := range outbounds {
-		if _, err := outbounds[i].Build(); err != nil {
-			t.Fatalf("build outbound %q: %v", outbounds[i].Tag, err)
-		}
 	}
 
 	routeData, err := os.ReadFile(filepath.Join(exampleDir, "route.json"))

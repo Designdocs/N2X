@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Designdocs/N2X/common/rate"
+	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/buf"
 )
 
@@ -28,6 +29,11 @@ func (c *CounterReader) ReadMultiBufferTimeout(timeout time.Duration) (buf.Multi
 func (c *CounterReader) ReadMultiBuffer() (buf.MultiBuffer, error) {
 	mb, err := c.Reader.ReadMultiBuffer()
 	return c.finishRead(mb, err)
+}
+
+// Interrupt implements common.Interruptible.
+func (c *CounterReader) Interrupt() {
+	common.Interrupt(c.Reader)
 }
 
 func (c *CounterReader) finishRead(mb buf.MultiBuffer, err error) (buf.MultiBuffer, error) {

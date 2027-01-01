@@ -30,7 +30,7 @@ func withBTExtraSniffing(t *testing.T, enabled bool) {
 func sniffedOn(t *testing.T, payload []byte, network net.Network) string {
 	t.Helper()
 	ctx := context.Background()
-	s := &Sniffer{sniffer: newProtocolSniffers(ctx)}
+	s := &Sniffer{sniffer: newProtocolSniffers()}
 	result, err := s.Sniff(ctx, payload, network)
 	if err != nil || result == nil {
 		return ""
